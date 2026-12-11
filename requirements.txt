@@ -1,0 +1,13 @@
+# 推理最小依赖
+onnxruntime>=1.17
+numpy>=1.24
+pillow>=10.0
+
+# 训练（可选，需 PyTorch）
+# torch>=2.1
+# onnx>=1.15
+
+# Jetson 部署（可选）
+# tensorrt>=10.7
+# pycuda
+# opencv-python
