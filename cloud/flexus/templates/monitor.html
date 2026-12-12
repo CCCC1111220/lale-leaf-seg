@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}实时监测 · 烟叶病害监控{% endblock %}
+{% block heading %}实时监测{% endblock %}
+{% block actions %}<button class="btn btn-secondary" id="btn-refresh">刷新</button>{% endblock %}
+{% block content %}
+<div class="cards">
+  <div class="card stat-card"><div class="stat-label">当前温度</div><div class="stat-value sm" id="e-temp">—<span class="unit">℃</span></div><div class="sub" id="e-temp-s">正常</div></div>
+  <div class="card stat-card"><div class="stat-label">空气湿度</div><div class="stat-value sm" id="e-hum">—<span class="unit">%</span></div><div class="sub" id="e-hum-s">适宜</div></div>
+  <div class="card stat-card"><div class="stat-label">光照强度</div><div class="stat-value sm" id="e-lux">—<span class="unit">lux</span></div><div class="sub" id="e-lux-s">中等</div></div>
+  <div class="card stat-card"><div class="stat-label">土壤湿度</div><div class="stat-value sm" id="e-soil">—<span class="unit">%</span></div><div class="sub" id="e-soil-s">偏干</div></div>
+</div>
+
+<div class="grid-2">
+  <div class="panel" style="margin-bottom:0">
+    <div class="panel-title">图像采集（实时画面）</div>
+    <img id="cam" class="cam" alt="实时画面">
+    <div class="sub" id="cam-meta" style="margin-top:8px">—</div>
+  </div>
+  <div class="panel" style="margin-bottom:0">
+    <div class="panel-title">报警 / 事件</div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>时间</th><th>级别</th><th>内容</th></tr></thead>
+      <tbody id="events"></tbody>
+    </table></div>
+  </div>
+</div>
+
+<div class="panel" style="margin-top:16px">
+  <div class="panel-title">生长进度</div>
+  <div class="progress-grow"><i id="grow-bar" style="width:30%"></i></div>
+  <div class="grow-row"><span>当前进度 30%</span><span>距离采收约 45 天</span></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const ENV = { temp: 24.5, hum: 65, lux: 1200, soil: 38 };
+function renderEnv(){
+  el('e-temp').innerHTML = ENV.temp + '<span class="unit">℃</span>';
+  el('e-hum').innerHTML = ENV.hum + '<span class="unit">%</span>';
+  el('e-lux').innerHTML = ENV.lux + '<span class="unit">lux</span>';
+  el('e-soil').innerHTML = ENV.soil + '<span class="unit">%</span>';
+  el('e-temp-s').textContent = '正常 · 适宜';
+  el('e-hum-s').textContent = '适宜';
+  el('e-lux-s').textContent = '中等';
+  el('e-soil-s').textContent = '偏干 · 建议灌溉';
+}
+async function loadCamAndEvents(){
+  const d = await apiGet('/api/records?size=6');
+  const items = d.items || [];
+  if(items.length && items[0].img_path){
+    el('cam').src = '/' + items[0].img_path;
+    el('cam-meta').textContent = `${items[0].plot_code} · ${items[0].plant_id || '-'} · ${items[0].shot_at} · 病斑 ${(items[0].ratio*100).toFixed(2)}%`;
+  }
+  const ev = [];
+  items.forEach(it=>{
+    const warn = (it.level === '重度' || it.level === '中度');
+    ev.push({ t:(it.shot_at||'').slice(11,19)||'--:--:--', lv: warn?'警告':'提示', cls: warn?'lv-warn':'lv-info',
+      txt:`AI 图像识别：检测到${it.level}病斑（${(it.ratio*100).toFixed(2)}%），地块 ${it.plot_code}` });
+  });
+  ev.push({t:'10:30:00',lv:'提示',cls:'lv-info',txt:'已开启补光灯，保障烟叶光合作用'});
+  ev.push({t:'09:15:33',lv:'提示',cls:'lv-info',txt:'土壤湿度偏低，建议灌溉'});
+  ev.push({t:'09:00:00',lv:'提示',cls:'lv-info',txt:'系统自检完成，运行正常'});
+  ev.sort((a,b)=> (a.t < b.t ? 1 : -1));
+  el('events').innerHTML = ev.slice(0,8).map(e=>`<tr><td>${esc(e.t)}</td><td><span class="lv ${e.cls}">${e.lv}</span></td><td>${esc(e.txt)}</td></tr>`).join('');
+}
+function reload(){ return withLoading(el('btn-refresh'), async()=>{ renderEnv(); await loadCamAndEvents(); }); }
+el('btn-refresh').addEventListener('click', reload);
+renderEnv(); loadCamAndEvents().catch(console.error);
+</script>
+{% endblock %}

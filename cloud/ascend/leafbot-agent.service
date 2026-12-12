@@ -1,0 +1,14 @@
+[Unit]
+Description=Leafbot agent control channel
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/leafbot/agent/control_server.py
+EnvironmentFile=-/opt/leafbot/agent/.env
+Environment=AGENT_PORT=9000
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

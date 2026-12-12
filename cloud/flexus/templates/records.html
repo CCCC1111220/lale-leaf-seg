@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}巡检记录 · 烟叶病害监控{% endblock %}
+{% block heading %}巡检记录{% endblock %}
+{% block actions %}<button class="btn btn-secondary" id="btn-refresh">刷新</button>{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <label class="field">地块 <input class="input" id="f-plot" placeholder="如 A3" style="width:120px"></label>
+  <label class="field">严重度
+    <select class="select" id="f-level">
+      <option value="">全部</option><option>轻度</option><option>中度</option><option>重度</option>
+    </select>
+  </label>
+  <label class="field">开始 <input class="input" id="f-start" type="date"></label>
+  <label class="field">结束 <input class="input" id="f-end" type="date"></label>
+  <button class="btn btn-secondary" id="btn-search">查询</button>
+</div>
+
+<div class="panel">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>时间</th><th>地块</th><th>植株编号</th><th class="num">病斑占比</th><th>严重度</th><th>操作</th></tr>
+      </thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </div>
+  <div class="pager">
+    <span class="page-info" id="pg-info"></span>
+    <button class="btn btn-secondary" id="pg-prev">上一页</button>
+    <button class="btn btn-secondary" id="pg-next">下一页</button>
+  </div>
+</div>
+
+<div class="modal" id="modal">
+  <div class="modal-box">
+    <div class="modal-head"><h3>原图 / 掩码对比</h3><button class="btn btn-secondary" id="m-close">关闭</button></div>
+    <div class="compare">
+      <figure><figcaption>原图</figcaption><img id="m-orig" alt="原图"></figure>
+      <figure><figcaption>掩码叠加</figcaption><img id="m-mask" alt="掩码"></figure>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const state = { page:1, size:20, pages:1 };
+let lastItems = [];
+function qs(){
+  const p = new URLSearchParams();
+  p.set('page', state.page); p.set('size', state.size);
+  const plot = el('f-plot').value.trim(); if(plot) p.set('plot_code', plot);
+  const lv = el('f-level').value; if(lv) p.set('level', lv);
+  const s = el('f-start').value; if(s) p.set('start', s + ' 00:00:00');
+  const e = el('f-end').value; if(e) p.set('end', e + ' 23:59:59');
+  return p.toString();
+}
+async function load(){
+  const d = await apiGet('/api/records?' + qs());
+  lastItems = d.items || [];
+  state.pages = Math.max(1, Math.ceil(d.total / d.size));
+  const tb = el('tbody');
+  if(!lastItems.length){
+    tb.innerHTML = '<tr><td colspan="6" style="padding:24px;height:auto">' + emptyHtml('暂无巡检记录') + '</td></tr>';
+  } else {
+    tb.innerHTML = lastItems.map(it => `
+      <tr>
+        <td>${esc(it.shot_at || '')}</td>
+        <td>${esc(it.plot_code || '')}</td>
+        <td class="ellipsis" title="${esc(it.plant_id || '-')}">${esc(it.plant_id || '-')}</td>
+        <td class="num">${(it.ratio*100).toFixed(2)}%</td>
+        <td><span class="tag ${levelClass(it.level)}">${esc(it.level)}</span></td>
+        <td><a href="javascript:void(0)" data-id="${it.id}" class="link">查看</a></td>
+      </tr>`).join('');
+    tb.querySelectorAll('a[data-id]').forEach(a=>a.addEventListener('click',()=>viewItem(Number(a.dataset.id))));
+  }
+  el('pg-info').textContent = `第 ${d.page} / ${state.pages} 页 · 共 ${d.total} 条`;
+  el('pg-prev').disabled = d.page <= 1;
+  el('pg-next').disabled = d.page >= state.pages;
+}
+function viewItem(id){
+  const it = lastItems.find(x => x.id === id); if(!it) return;
+  el('m-orig').src = it.img_path ? '/' + it.img_path : '';
+  el('m-mask').src = it.mask_path ? '/' + it.mask_path : '';
+  el('modal').classList.add('open');
+}
+el('m-close').addEventListener('click',()=>el('modal').classList.remove('open'));
+el('modal').addEventListener('click',e=>{ if(e.target===el('modal')) el('modal').classList.remove('open'); });
+el('btn-search').addEventListener('click',()=>withLoading(el('btn-search'),()=>{state.page=1;return load();}));
+el('btn-refresh').addEventListener('click',()=>withLoading(el('btn-refresh'),load));
+el('pg-prev').addEventListener('click',()=>{ if(state.page>1){state.page--;load();} });
+el('pg-next').addEventListener('click',()=>{ if(state.page<state.pages){state.page++;load();} });
+load().catch(console.error);
+</script>
+{% endblock %}

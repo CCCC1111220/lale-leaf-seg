@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}上传测试 · 烟叶病害监控{% endblock %}
+{% block heading %}上传测试{% endblock %}
+{% block actions %}<button class="btn btn-secondary" id="btn-reset">重置</button>{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <label class="field">地块 <input class="input" id="plot" value="A3" style="width:120px"></label>
+  <label class="field">植株 <input class="input" id="plant" placeholder="如 A3-017" style="width:140px"></label>
+  <label class="field">X <input class="input" id="px" type="number" step="0.1" style="width:90px" placeholder="米"></label>
+  <label class="field">Y <input class="input" id="py" type="number" step="0.1" style="width:90px" placeholder="米"></label>
+</div>
+
+<div class="panel">
+  <div class="drop" id="drop">
+    <div>点击或拖拽烟叶照片到此处（jpg / png，≤ 10MB）</div>
+    <input type="file" id="file" accept="image/png,image/jpeg" hidden>
+  </div>
+  <div class="progress" id="prog"><i id="prog-i"></i></div>
+</div>
+
+<div class="panel" id="result-panel" style="display:none">
+  <div class="result">
+    <figure><figcaption>原图</figcaption><img id="r-orig" alt="原图"></figure>
+    <figure><figcaption>掩码叠加</figcaption><img id="r-mask" alt="掩码"></figure>
+  </div>
+  <div style="margin-top:16px">
+    <div class="kv">病斑占比：<b id="r-ratio">—</b></div>
+    <div class="sevbar"><span class="s1"></span><span class="s2"></span><span class="s3"></span><i class="mark" id="r-mark"></i></div>
+    <div class="kv">严重度：<span class="tag" id="r-level">—</span>　推理耗时：<span id="r-ms">—</span> ms</div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const drop = el('drop'), fileInput = el('file');
+drop.addEventListener('click', ()=>fileInput.click());
+drop.addEventListener('dragover', e=>{e.preventDefault();drop.classList.add('dragover');});
+drop.addEventListener('dragleave', ()=>drop.classList.remove('dragover'));
+drop.addEventListener('drop', e=>{e.preventDefault();drop.classList.remove('dragover');if(e.dataTransfer.files[0]) upload(e.dataTransfer.files[0]);});
+fileInput.addEventListener('change', ()=>{ if(fileInput.files[0]) upload(fileInput.files[0]); });
+el('btn-reset').addEventListener('click', ()=>{ el('result-panel').style.display='none'; fileInput.value=''; el('prog').style.display='none'; });
+
+function upload(file){
+  const plot = el('plot').value.trim();
+  if(!plot){ alert('请填写地块编号'); return; }
+  const fd = new FormData();
+  fd.append('file', file); fd.append('plot_code', plot);
+  if(el('plant').value.trim()) fd.append('plant_id', el('plant').value.trim());
+  if(el('px').value !== '') fd.append('x', el('px').value);
+  if(el('py').value !== '') fd.append('y', el('py').value);
+
+  const prog = el('prog'), bar = el('prog-i'), dropBox = el('drop');
+  prog.style.display='block'; bar.style.width='0%';
+  dropBox.textContent = '处理中…';
+
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST','/api/upload');
+  xhr.upload.onprogress = e=>{ if(e.lengthComputable) bar.style.width=(e.loaded/e.total*90)+'%'; };
+  xhr.onload = ()=>{
+    bar.style.width='100%';
+    dropBox.textContent = '点击或拖拽烟叶照片到此处（jpg / png，≤ 10MB）';
+    let res; try{ res = JSON.parse(xhr.responseText); }catch(_){ alert('返回解析失败'); return; }
+    if(res.code !== 0){ alert('失败：'+res.msg); prog.style.display='none'; return; }
+    const d = res.data;
+    el('result-panel').style.display='block';
+    el('r-orig').src = d.orig_url; el('r-mask').src = d.mask_url;
+    el('r-ratio').textContent = (d.ratio*100).toFixed(2)+'%';
+    const lv = el('r-level'); lv.textContent = d.level; lv.className = 'tag '+levelClass(d.level);
+    el('r-ms').textContent = d.infer_ms;
+    el('r-mark').style.left = Math.min(100, d.ratio/0.20*100)+'%';
+    setTimeout(()=>{ prog.style.display='none'; }, 300);
+  };
+  xhr.onerror = ()=>{ alert('上传失败'); prog.style.display='none'; dropBox.textContent='点击或拖拽烟叶照片到此处（jpg / png，≤ 10MB）'; };
+  xhr.send(fd);
+}
+</script>
+{% endblock %}

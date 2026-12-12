@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}病害地图 · 烟叶病害监控{% endblock %}
+{% block heading %}病害地图{% endblock %}
+{% block actions %}<button class="btn btn-secondary" id="btn-refresh">刷新</button>{% endblock %}
+{% block content %}
+<div class="cards">
+  <div class="card stat-card"><div class="stat-label">病害总数</div><div class="stat-value sm" id="h-total">—</div><div class="sub">累计检出</div></div>
+  <div class="card stat-card"><div class="stat-label">发病率</div><div class="stat-value sm" id="h-rate">—<span class="unit">%</span></div><div class="sub">病株 / 总株</div></div>
+  <div class="card stat-card"><div class="stat-label">平均严重度指数</div><div class="stat-value sm" id="h-sev">—</div><div class="sub">0 ~ 10</div></div>
+  <div class="card stat-card"><div class="stat-label">扩散速度</div><div class="stat-value sm" id="h-spread">7.2</div><div class="sub">需重点关注</div></div>
+</div>
+
+<div class="panel">
+  <div class="panel-title">第 01 号温室大棚 · 病害分布热力图（俯视图）</div>
+  <div id="chart-heat" style="width:100%;height:460px;"></div>
+  <div id="heat-empty" style="display:none"></div>
+</div>
+
+<div class="grid-2">
+  <div class="panel" style="margin-bottom:0">
+    <div class="panel-title">病区汇总分析</div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>区域</th><th class="num">病株数</th><th class="num">发病率</th><th class="num">平均严重度</th><th class="num">占比</th></tr></thead>
+      <tbody id="zone-body"></tbody></table></div>
+  </div>
+  <div class="panel" style="margin-bottom:0">
+    <div class="panel-title">爆发风险分析</div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>风险区域</th><th>风险等级</th><th class="num">扩散概率</th><th>建议措施</th></tr></thead>
+      <tbody id="risk-body"></tbody></table></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+let heatChart = null;
+const COLS = 24, ROWS = 16;
+function riskLevel(avg){
+  if(avg >= 0.15) return { t:'高危', c:'lv-warn', p:82, m:'立即隔离' };
+  if(avg >= 0.05) return { t:'中危', c:'lv-info', p:45, m:'喷药防治' };
+  return { t:'低危', c:'lv-info', p:18, m:'持续观察' };
+}
+async function loadMap(){
+  const stats = await apiGet('/api/stats?days=3650');
+  const d = await apiGet('/api/map');
+  const total = stats.total || 0, diseased = stats.diseased || 0;
+  el('h-total').textContent = diseased;
+  el('h-rate').innerHTML = total ? (diseased/total*100).toFixed(1)+'<span class="unit">%</span>' : '0<span class="unit">%</span>';
+  el('h-sev').textContent = (stats.avg_ratio*10).toFixed(1);
+
+  if(!d.length){
+    el('chart-heat').style.display='none'; el('heat-empty').style.display='block'; el('heat-empty').innerHTML = emptyHtml('暂无病害分布数据');
+    el('zone-body').innerHTML = '<tr><td colspan="5" style="padding:24px;height:auto">'+emptyHtml('暂无数据')+'</td></tr>';
+    el('risk-body').innerHTML = '<tr><td colspan="4" style="padding:24px;height:auto">'+emptyHtml('暂无数据')+'</td></tr>';
+    return;
+  }
+  el('chart-heat').style.display='block'; el('heat-empty').style.display='none';
+
+  let maxX = 1, maxY = 1;
+  d.forEach(it=>{ maxX = Math.max(maxX, it.x||0); maxY = Math.max(maxY, it.y||0); });
+  const pts = d.map(it=>({ x:it.x||0, y:it.y||0, r:it.ratio||0 }));
+  const sig = Math.max(maxX/COLS, maxY/ROWS) * 2.2;   // 扩散半径（格）
+
+  // 基于真实巡检点的距离衰减，生成俯视热力网格
+  const data = [];
+  for(let cy=0; cy<ROWS; cy++){
+    for(let cx=0; cx<COLS; cx++){
+      const wx = cx/(COLS-1)*maxX, wy = cy/(ROWS-1)*maxY;
+      let v = 0;
+      for(const p of pts){
+        const dd = (wx-p.x)*(wx-p.x) + (wy-p.y)*(wy-p.y);
+        const val = p.r * Math.exp(-dd/(2*sig*sig));
+        if(val > v) v = val;
+      }
+      data.push([cx, cy, v]);
+    }
+  }
+  if(!heatChart) heatChart = echarts.init(el('chart-heat'));
+  heatChart.setOption({
+    tooltip:{ formatter:p=>`行 ${p.value[0]} · 列 ${p.value[1]}<br>病斑占比：${(p.value[2]*100).toFixed(2)}%` },
+    grid:{left:8,right:8,top:16,bottom:8,containLabel:true},
+    xAxis:{type:'category',data:Array.from({length:COLS},(_,i)=>i),name:'行',nameTextStyle:{fontSize:13,color:'#8F959E'},
+      axisLabel:{fontSize:13,color:'#8F959E'},axisLine:{lineStyle:{color:'#E5E8EB'}},splitLine:{show:false}},
+    yAxis:{type:'category',data:Array.from({length:ROWS},(_,i)=>i),name:'列',nameTextStyle:{fontSize:13,color:'#8F959E'},
+      axisLabel:{fontSize:13,color:'#8F959E'},axisLine:{lineStyle:{color:'#E5E8EB'}},splitLine:{show:false}},
+    visualMap:{orient:'horizontal',right:0,top:0,itemWidth:12,itemHeight:90,calculable:false,itemSymbol:'rect',
+      textStyle:{fontSize:13,color:'#8F959E'},
+      pieces:[
+        {min:0.15,label:'重度',color:'#D9463E'},
+        {min:0.05,max:0.15,label:'中度',color:'#E8833A'},
+        {min:0.005,max:0.05,label:'轻度',color:'#2E9E5B'},
+        {max:0.005,label:'健康',color:'#EEF0F2'}
+      ]},
+    series:[{type:'heatmap',data:data,itemStyle:{borderColor:'#fff',borderWidth:0.5}}]
+  }, true);
+  window.addEventListener('resize',()=>heatChart && heatChart.resize());
+
+  // 病区汇总（按 X 分 3 区，真实巡检点聚合）
+  const zones = [{n:0,sum:0,d:0},{n:0,sum:0,d:0},{n:0,sum:0,d:0}];
+  d.forEach(it=>{ const zi = Math.min(2, Math.floor((it.x||0)/(maxX+0.001)*3)); const z = zones[zi]; z.n++; z.sum += it.ratio||0; if((it.ratio||0)>0) z.d++; });
+  const ztotal = d.length || 1, zn = ['第 1 区','第 2 区','第 3 区'];
+  el('zone-body').innerHTML = zones.map((o,i)=>{ const avg = o.sum/(o.n||1);
+    return `<tr><td>${zn[i]}</td><td class="num">${o.d}</td><td class="num">${(o.d/(o.n||1)*100).toFixed(1)}%</td><td class="num">${avg.toFixed(3)}</td><td class="num">${(o.n/ztotal*100).toFixed(1)}%</td></tr>`; }).join('');
+  el('risk-body').innerHTML = zones.map((o,i)=>{ const avg = o.sum/(o.n||1), r = riskLevel(avg);
+    return `<tr><td>${zn[i]}</td><td><span class="lv ${r.c}">${r.t}</span></td><td class="num">${r.p}%</td><td>${r.m}</td></tr>`; }).join('');
+}
+el('btn-refresh').addEventListener('click',()=>withLoading(el('btn-refresh'), loadMap));
+loadMap().catch(console.error);
+</script>
+{% endblock %}

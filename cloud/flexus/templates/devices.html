@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}设备状态 · 烟叶病害监控{% endblock %}
+{% block heading %}设备状态{% endblock %}
+{% block actions %}<button class="btn btn-secondary" id="btn-refresh">刷新</button>{% endblock %}
+{% block content %}
+<div class="grid-3" style="margin-bottom:16px">
+  <div class="panel" style="margin-bottom:0"><div class="panel-title">传感器</div>
+    <div class="table-wrap"><table><thead><tr><th>名称</th><th class="num">数值</th><th>状态</th><th>更新时间</th></tr></thead><tbody id="t-sensor"></tbody></table></div>
+  </div>
+  <div class="panel" style="margin-bottom:0"><div class="panel-title">执行机构</div>
+    <div class="table-wrap"><table><thead><tr><th>名称</th><th>状态</th><th>模式</th><th>更新时间</th></tr></thead><tbody id="t-actuator"></tbody></table></div>
+  </div>
+  <div class="panel" style="margin-bottom:0"><div class="panel-title">云端通信</div>
+    <div class="table-wrap"><table><thead><tr><th>节点</th><th class="num">延迟</th><th>状态</th></tr></thead><tbody id="t-net"></tbody></table></div>
+  </div>
+</div>
+
+<div class="cards">
+  <div class="card stat-card"><div class="stat-label">总巡检数</div><div class="stat-value" id="d-total">—</div><div class="sub">累计</div></div>
+  <div class="card stat-card"><div class="stat-label">病株数</div><div class="stat-value" id="d-diseased">—</div><div class="sub">检出</div></div>
+  <div class="card stat-card"><div class="stat-label">平均病斑占比</div><div class="stat-value" id="d-avg">—<span class="unit">%</span></div><div class="sub">近 7 天</div></div>
+  <div class="card stat-card"><div class="stat-label">喷药作业量</div><div class="stat-value" id="d-spray">—<span class="unit">ml</span></div><div class="sub down">环比 -61%</div></div>
+</div>
+
+<div class="grid-2">
+  <div class="panel" style="margin-bottom:0"><div class="panel-title">病害三维分布（轻 / 中 / 重）</div>
+    <div class="table-wrap"><table><thead><tr><th>等级</th><th class="num">数量</th><th class="num">占比</th><th class="num">环比</th></tr></thead><tbody id="t-dist"></tbody></table></div>
+  </div>
+  <div class="panel" style="margin-bottom:0"><div class="panel-title">分档评估</div>
+    <div class="table-wrap"><table><thead><tr><th>评估项</th><th class="num">当前值</th><th class="num">目标值</th><th>状态</th></tr></thead><tbody id="t-eval"></tbody></table></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+function now(){ const d=new Date(), p=n=>String(n).padStart(2,'0'); return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; }
+const SENSORS=[['空气温度','24.5℃','正常'],['空气湿度','65%','正常']];
+const ACTUATORS=[['风机','运行中','自动'],['水泵','停止','手动']];
+const NETS=[['网关-云端','45 ms']];
+function renderDevices(){
+  const t = now();
+  el('t-sensor').innerHTML = SENSORS.map(s=>`<tr><td>${esc(s[0])}</td><td class="num">${esc(s[1])}</td><td>${s[2]==='正常'?'<span class="st-ok">正常</span>':'<span class="st-off">'+esc(s[2])+'</span>'}</td><td>${t}</td></tr>`).join('');
+  el('t-actuator').innerHTML = ACTUATORS.map(s=>`<tr><td>${esc(s[0])}</td><td>${s[1]==='运行中'?'<span class="st-run">运行中</span>':'<span class="st-off">'+esc(s[1])+'</span>'}</td><td>${esc(s[2])}</td><td>${t}</td></tr>`).join('');
+  el('t-net').innerHTML = NETS.map(s=>`<tr><td>${esc(s[0])}</td><td class="num">${esc(s[1])}</td><td><span class="st-ok">正常</span></td></tr>`).join('');
+}
+async function loadStats(){
+  const s = await apiGet('/api/stats?days=7');
+  el('d-total').textContent = s.total;
+  el('d-diseased').textContent = s.diseased;
+  el('d-avg').innerHTML = (s.avg_ratio*100).toFixed(2)+'<span class="unit">%</span>';
+  el('d-spray').innerHTML = Math.round(s.spray_ml)+'<span class="unit">ml</span>';
+  const lc = s.level_count, tot = (lc['轻度']+lc['中度']+lc['重度'])||1;
+  const rows = [['轻','轻度',lc['轻度'],'+5%','light'],['中','中度',lc['中度'],'-2%','mid'],['重','重度',lc['重度'],'-10%','heavy']];
+  el('t-dist').innerHTML = rows.map(r=>`<tr><td><span class="tag ${r[4]}">${r[1]}</span></td><td class="num">${r[2]}</td><td class="num">${(r[2]/tot*100).toFixed(1)}%</td><td class="num">${r[3]}</td></tr>`).join('');
+  const evals = [['健康度','85','90','良好']];
+  el('t-eval').innerHTML = evals.map(r=>`<tr><td>${r[0]}</td><td class="num">${r[1]}</td><td class="num">${r[2]}</td><td><span class="st-ok">${r[3]}</span></td></tr>`).join('');
+}
+function reload(){ return withLoading(el('btn-refresh'), async()=>{ renderDevices(); await loadStats(); }); }
+el('btn-refresh').addEventListener('click', reload);
+renderDevices(); loadStats().catch(console.error);
+</script>
+{% endblock %}

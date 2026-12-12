@@ -34,6 +34,9 @@ weights/
   tobacco.onnx           固定 1×3×512×512 输入，输出 1×2×512×512 logits
 examples/
   leaf_1.jpg / leaf_1_mask.png   样例输入与人工标注（用于自测）
+cloud/
+  flexus/               华为云 Flexus ECS 看板：Flask + MySQL + Redis + Nginx + systemd
+  ascend/               昇腾 310P 侧：pyACL 推理 + 443 反向轮询控制通道
 docs/figures/            论文图表
 ```
 
@@ -66,6 +69,16 @@ python src/export_onnx.py --model lale --ckpt weights/tobacco_lale_best.pth --ou
 ```
 
 Jetson 端用 `trtexec` 转 FP16 engine，再跑 `deploy/jetson_tobacco_seg.py`（需 `tensorrt`、`pycuda`、`cv2`）。
+
+## 云端与昇腾部署（华为云）
+
+模型之外的整套云端代码在 [`cloud/`](cloud/)：CodeArts 代码智能体生成的 Flask 看板、10 步一键部署脚本，以及「Flexus ECS ⇄ 内网昇腾 310P」的 443 反向轮询通道。
+
+- **云端**：Ubuntu 24.04 / 2 核 4G，`cloud/flexus/deploy.sh` 幂等部署（MySQL 256M、Redis LRU、2G swap、nginx 8080 反代、systemd 自启），公网 8080 可访问、重启自恢复
+- **昇腾**：`atc` 把 ONNX 转 om（约 4.6 MB），pyACL 单帧 **3.11 ms**（含前后处理；纯 NPU 1.676 ms），比云端 CPU（66~82 ms）快 21~26 倍、比 Jetson 端侧（27 ms）快约 9 倍
+- **安全**：仓库不含任何真实口令、token、公网 IP，全部走环境变量
+
+部署步骤、接口表与实测数据见 [cloud/README.md](cloud/README.md)。
 
 ## 数据与隐私
 

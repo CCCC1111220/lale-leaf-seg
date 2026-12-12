@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}总览 · 烟叶病害监控{% endblock %}
+{% block heading %}总览{% endblock %}
+{% block actions %}<button class="btn btn-secondary" id="btn-refresh">刷新</button>{% endblock %}
+{% block content %}
+<div class="cards">
+  <div class="card stat-card"><div class="stat-label">巡检总株数</div><div class="stat-value" id="c-total">—</div></div>
+  <div class="card stat-card"><div class="stat-label">检出病株数</div><div class="stat-value" id="c-diseased">—</div></div>
+  <div class="card stat-card"><div class="stat-label">平均病斑占比</div><div class="stat-value" id="c-avg">—<span class="unit">%</span></div></div>
+  <div class="card stat-card"><div class="stat-label">累计喷药量</div><div class="stat-value" id="c-spray">—<span class="unit">ml</span></div></div>
+</div>
+
+<div class="panel">
+  <div class="status-row"><span class="dot offline" id="robot-dot"></span><span id="robot-status">状态读取中…</span></div>
+</div>
+
+<div class="panel">
+  <div class="panel-title">近 7 天轻 / 中 / 重分布</div>
+  <div id="chart-week" style="width:100%;height:360px;"></div>
+  <div id="chart-empty" style="display:none"></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+let weekChart = null;
+async function loadCards(){
+  const d = await apiGet('/api/stats?days=7');
+  el('c-total').textContent = d.total;
+  el('c-diseased').textContent = d.diseased;
+  el('c-avg').innerHTML = (d.avg_ratio*100).toFixed(2) + '<span class="unit">%</span>';
+  el('c-spray').innerHTML = Math.round(d.spray_ml) + '<span class="unit">ml</span>';
+}
+async function loadStatus(){
+  const d = await apiGet('/api/live');
+  const on = d.status === 'online';
+  el('robot-dot').className = 'dot ' + (on ? 'online' : 'offline');
+  el('robot-status').textContent = on ? '小车在线' : '小车离线';
+}
+async function loadChart(){
+  const pad = n => String(n).padStart(2,'0');
+  const fmt = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+  const start = new Date(Date.now()-6*86400000), end = new Date();
+  const data = await apiGet(`/api/records?start=${fmt(start)} 00:00:00&end=${fmt(end)} 23:59:59&size=200`);
+  const days=[]; for(let i=6;i>=0;i--) days.push(fmt(new Date(Date.now()-i*86400000)));
+  const cnt={}; days.forEach(d=>cnt[d]={'轻度':0,'中度':0,'重度':0});
+  (data.items||[]).forEach(it=>{ const day=(it.shot_at||'').slice(0,10);
+    if(cnt[day] && cnt[day][it.level]!==undefined) cnt[day][it.level]++; });
+  const hasData = (data.items||[]).length > 0;
+  if(!hasData){
+    el('chart-week').style.display='none';
+    const e = el('chart-empty'); e.style.display='block'; e.innerHTML = emptyHtml('暂无巡检数据');
+    return;
+  }
+  el('chart-week').style.display='block'; el('chart-empty').style.display='none';
+  if(!weekChart) weekChart = echarts.init(el('chart-week'));
+  weekChart.setOption({
+    tooltip:{trigger:'axis'},
+    legend:{data:['轻度','中度','重度'],right:0,top:0,itemWidth:12,itemHeight:12,textStyle:{fontSize:13,color:'#646A73'}},
+    grid:{left:8,right:8,top:40,bottom:8,containLabel:true},
+    xAxis:{type:'category',data:days.map(d=>d.slice(5)),
+      axisLine:{lineStyle:{color:'#E5E8EB'}},axisTick:{show:false},
+      axisLabel:{fontSize:13,color:'#8F959E'},splitLine:{show:false}},
+    yAxis:{type:'value',minInterval:1,axisLine:{show:false},axisTick:{show:false},
+      axisLabel:{fontSize:13,color:'#8F959E'},splitLine:{show:true,lineStyle:{color:'#EEF0F2'}}},
+    color:['#2E9E5B','#E8833A','#D9463E'],
+    series:['轻度','中度','重度'].map(lv=>({name:lv,type:'bar',stack:'a',barWidth:'42%',
+      data:days.map(d=>cnt[d][lv])}))
+  });
+  window.addEventListener('resize',()=>weekChart && weekChart.resize());
+}
+function reloadAll(){
+  return withLoading(el('btn-refresh'), async()=>{
+    await Promise.all([loadCards(), loadStatus(), loadChart()]);
+  });
+}
+el('btn-refresh').addEventListener('click', reloadAll);
+loadCards().catch(console.error); loadStatus().catch(console.error); loadChart().catch(console.error);
+</script>
+{% endblock %}

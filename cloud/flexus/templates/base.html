@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}烟叶病害监控{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <script src="https://cdn.bootcdn.net/ajax/libs/echarts/5.4.3/echarts.min.js"></script>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M12 21c5-4 8-8 8-13a6 6 0 0 0-12 0c0 5 3 9 8 13z"/><path d="M12 21V8"/>
+      </svg>
+      烟叶病害监控
+    </div>
+    <nav class="nav">
+      <a href="/" class="{{ 'active' if active == 'index' else '' }}">总览</a>
+      <a href="/monitor" class="{{ 'active' if active == 'monitor' else '' }}">实时监测</a>
+      <a href="/records" class="{{ 'active' if active == 'records' else '' }}">巡检记录</a>
+
+      <a href="/map" class="{{ 'active' if active == 'map' else '' }}">病害地图</a>
+      <a href="/devices" class="{{ 'active' if active == 'devices' else '' }}">设备状态</a>
+      <a href="/upload" class="{{ 'active' if active == 'upload' else '' }}">上传测试</a>
+    </nav>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <h1 class="page-title">{% block heading %}{% endblock %}</h1>
+      <div class="topbar-actions">{% block actions %}{% endblock %}</div>
+    </header>
+    <main class="content">{% block content %}{% endblock %}</main>
+  </div>
+</div>
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>
